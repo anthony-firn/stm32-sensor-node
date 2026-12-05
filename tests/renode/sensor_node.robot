@@ -17,6 +17,10 @@ Create Machine Without Sensor
     Execute Command           mach create "sensor-node"
     Execute Command           machine LoadPlatformDescription @${CURDIR}/board.repl
     Execute Command           sysbus LoadELF @${ELF}
+    # A real STM32F4 aliases flash at 0x0 (BOOT0 low), so a system reset finds
+    # the vector table there. Renode's platform has no alias, so on reset we
+    # load the ELF again, which points the CPU at the vector table. RAM is kept.
+    Execute Command           macro reset "sysbus LoadELF @${ELF}"
     # Untouched electrode: steady 2000 counts on ADC1 channel 1, repeated forever.
     Execute Command           sysbus.adc1 FeedSample 2000 1 -1
     Create Terminal Tester    ${UART}    timeout=5    defaultWaitForEcho=false

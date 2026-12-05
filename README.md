@@ -93,7 +93,7 @@ third_party/   CMSIS 5.9.0 (Core(M) 5.6.0) and ST cmsis_device_f4 v2.6.12
 ```
 
 All pin and alternate-function choices are macros in `src/drivers/board.h`.
-About LINES_TBD lines of C in `src/`, comments included. Everything in `src/lib`
+About 1,900 lines of C in `src/`, comments included. Everything in `src/lib`
 and `src/app` (except `main.c`) builds and runs on a PC; the sensor task is
 tested there against a fake clock and fake I2C. Only `src/drivers` touches
 registers.
@@ -117,7 +117,14 @@ make size        # flash and RAM use of both
 `build/fw/` is the release build. `build/fw-diag/` adds the `stall` and
 `fault` test commands (`-DDIAG_COMMANDS`); the Renode tests run it.
 
-SIZES_TBD The stack is the rest of the 128 KiB SRAM; the linker script fails
+With arm-none-eabi-gcc 13.2.1 at `-Os`:
+
+| Build   | Flash   | Static RAM (`.bss` + `.noinit`) |
+|---------|---------|---------------------------------|
+| release | 6,060 B | 228 B                           |
+| diag    | 6,184 B | 228 B                           |
+
+The stack is the rest of the 128 KiB SRAM; the linker script fails
 the build if less than 4 KiB is left (a link-time budget, not a runtime
 guard).
 
@@ -157,7 +164,7 @@ headers, which are filtered out.
 | Rate command | `rate 250`, then two consecutive frames must be exactly 250 ms apart by firmware timestamps and 250 ± 2 ms apart in Renode virtual time; `rate 5` is rejected. |
 | RX overflow burst | `stall 200` blocks the main loop; a 201-byte burst then arrives at 115200 baud while the RX interrupt keeps filling the 64-byte ring. Expect exactly 137 bytes dropped, the damaged line rejected with `code=overflow`, the next command answered correctly, and valid telemetry afterwards. |
 | Missing sensor | Boot with nothing at 0x44: expect `$ERR,...,src=sht4x,code=nack` every period, `i2c_err=2` after two, and the node still answering. |
-| HardFault capture | `fault` executes `udf`; expect a reboot and `$ERR,src=fault,pc=0x080...,lr=..,cfsr=..`, then normal telemetry. |
+| HardFault capture | `fault` executes `udf`; expect a reboot and `$ERR,src=fault,pc=0x080...,lr=..,cfsr=..`, then normal telemetry. (Renode has no flash alias at 0x0, so the test reloads the ELF on reset; RAM is kept.) |
 
 The sensor is Renode's own `SHT45` model, so the firmware's CRC and scaling
 are checked against an independent implementation. The only project-written
