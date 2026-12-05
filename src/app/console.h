@@ -34,7 +34,7 @@ line_result_t line_feed(line_asm_t *la, uint8_t byte);
 
 #define RATE_MIN_MS 20u
 #define RATE_MAX_MS 60000u
-#define STALL_MAX_MS 1000u
+#define STALL_MAX_MS 5000u /* above the ~2 s watchdog, so stall can show a reset */
 
 typedef enum {
     CMD_STATUS,
@@ -55,7 +55,8 @@ typedef struct {
  * "stall <ms>" and "fault".
  *   rate:  telemetry period, ms in [RATE_MIN_MS, RATE_MAX_MS]
  *   stall: blocks the main loop for 1..STALL_MAX_MS ms (interrupts keep
- *          running), to show receive overflow handling
+ *          running), to show receive overflow handling or, past ~2 s,
+ *          a watchdog reset
  *   fault: triggers a HardFault, to show fault capture across reset
  * Tokens are separated by one or more spaces; commands are lower case. */
 cmd_t cmd_parse(const char *line);

@@ -25,7 +25,7 @@
 #define CONSOLE_BYTES_PER_PASS 32u /* > 11.5 bytes per 1 ms tick at 115200 baud */
 
 #ifdef DIAG_COMMANDS
-#define USAGE "status|rate <20-60000>|stall <1-1000>|fault|help"
+#define USAGE "status|rate <20-60000>|stall <1-5000>|fault|help"
 #else
 #define USAGE "status|rate <20-60000>|help"
 #endif

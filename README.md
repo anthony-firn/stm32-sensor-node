@@ -50,7 +50,7 @@ $OK,cmd=rate,rate=250*59
 | `status`     | `$OK,cmd=status,rate=..,uptime=..,tel=..,touch=..,crc_err=..,i2c_err=..,adc_err=..,rx_dropped=..*CS` |
 | `rate <ms>`  | `$OK,cmd=rate,rate=<ms>*CS`, ms in 20..60000; else `$ERR,...,code=bad-arg` |
 | `help`       | `$OK,cmd=help,usage=...*CS`                                           |
-| `stall <ms>` | Diag build only: blocks the main loop for 1..1000 ms while interrupts keep running, then `$OK,cmd=stall,stall=<ms>*CS` |
+| `stall <ms>` | Diag build only: blocks the main loop for 1..5000 ms while interrupts keep running, then `$OK,cmd=stall,stall=<ms>*CS`. Past about 2 s the watchdog resets the chip instead. |
 | `fault`      | Diag build only: executes `udf`; the next boot prints `$ERR,src=fault,pc=..,lr=..,cfsr=..` |
 | anything else| `$ERR,...,src=console,code=unknown*CS`                                |
 
@@ -115,7 +115,10 @@ make size        # flash and RAM use of both
 ```
 
 `build/fw/` is the release build. `build/fw-diag/` adds the `stall` and
-`fault` test commands (`-DDIAG_COMMANDS`); the Renode tests run it.
+`fault` test commands (`-DDIAG_COMMANDS`). CI runs the Renode suite on both:
+every test on the diag build except the release-only one, and every test
+that needs no diag command (6 of 10, plus a check that `stall` and `fault`
+are unknown there) on the release build.
 
 With arm-none-eabi-gcc 13.2.1 at `-Os`:
 
@@ -133,7 +136,9 @@ Renode tests (needs [Renode](https://github.com/renode/renode/releases)
 
 ```sh
 make firmware
-renode-test tests/renode/sensor_node.robot   # runs build/fw-diag
+renode-test tests/renode/sensor_node.robot --exclude release   # diag build
+renode-test tests/renode/sensor_node.robot --exclude diag \
+  --variable ELF:$PWD/build/fw/sensor-node.elf                  # release build
 ```
 
 Static analysis (cppcheck 2.13 and clang-tidy 18 in CI):
@@ -162,9 +167,11 @@ headers, which are filtered out.
 | Corrupted CRC rejected | Flip a bit in the next frame's temperature CRC; expect `$ERR,...,code=crc`, then a good frame, then `crc_err=1` in `status`. |
 | Touch press and release | Drop the ADC input from 2000 to 1800 counts; expect a press event, the LED on, `touch=1` in telemetry; restore it and expect a release and the LED off. |
 | Rate command | `rate 250`, then two consecutive frames must be exactly 250 ms apart by firmware timestamps and 250 ± 2 ms apart in Renode virtual time; `rate 5` is rejected. |
-| RX overflow burst | `stall 200` blocks the main loop; a 201-byte burst then arrives at 115200 baud while the RX interrupt keeps filling the 64-byte ring. Expect exactly 137 bytes dropped, the damaged line rejected with `code=overflow`, the next command answered correctly, and valid telemetry afterwards. |
+| RX overflow burst (diag) | `stall 200` blocks the main loop; a 201-byte burst then arrives at 115200 baud while the RX interrupt keeps filling the 64-byte ring. Expect exactly 137 bytes dropped, the damaged line rejected with `code=overflow`, the next command answered correctly, and valid telemetry afterwards. |
 | Missing sensor | Boot with nothing at 0x44: expect `$ERR,...,src=sht4x,code=nack` every period, `i2c_err=2` after two, and the node still answering. |
-| HardFault capture | `fault` executes `udf`; expect a reboot and `$ERR,src=fault,pc=0x080...,lr=..,cfsr=..`, then normal telemetry. (Renode has no flash alias at 0x0, so the test reloads the ELF on reset; RAM is kept.) |
+| HardFault capture (diag) | `fault` executes `udf`; expect a reboot and `$ERR,src=fault,pc=0x080...,lr=..,cfsr=..`, then normal telemetry. (Renode has no flash alias at 0x0, so the test reloads the ELF on reset; RAM is kept.) |
+| Watchdog reset (diag) | `stall 3000` blocks the loop past the ~2 s watchdog; expect a reboot and normal telemetry. Only the reboot is checked: Renode's RCC model reads the reset-cause flag (IWDGRSTF) as 0, so the `$ERR,src=reset,code=watchdog` line cannot appear in Renode. |
+| No diag commands (release) | On the release ELF, `stall` and `fault` are answered with `code=unknown`. |
 
 The sensor is Renode's own `SHT45` model, so the firmware's CRC and scaling
 are checked against an independent implementation. The only project-written
@@ -194,18 +201,24 @@ CRC fault injection.
   three bytes are taken on BTF, when SCL is held low, so clearing ACK and
   setting STOP cannot race the bus even if an interrupt delays the code.
   Every wait has a 5 ms timeout and checks AF, BERR and ARLO. After any
-  error the driver clocks SCL by GPIO until the target releases SDA (at most
-  9 pulses), makes a STOP, and resets the peripheral with SWRST, so a target
-  stuck mid-byte does not leave the bus BUSY forever.
+  error the driver disables the peripheral (PE = 0, as ST's errata
+  workaround does), clocks SCL by GPIO until the target releases SDA (at
+  most 9 pulses), makes a STOP, and resets the peripheral with SWRST, so a
+  target stuck mid-byte does not leave the bus BUSY forever.
 - **Main loop.** Each task does bounded work and returns: the console
   handles at most 32 bytes per pass, the sensor read is a two-step state
   machine, and the touch tick skips missed ticks after a long block instead
   of replaying them. Each task reads the clock itself. The CPU sleeps in
   `WFI` between interrupts; SysTick bounds the wake-up race to 1 ms.
-- **Watchdog and faults.** The independent watchdog (about 2 s) is fed once
-  per main-loop pass and a watchdog reset is reported at boot. HardFault
-  (and unused system exceptions) save the stacked PC, LR and CFSR in a
-  `.noinit` RAM section and reset; the next boot reports them once.
+- **Watchdog and faults.** The independent watchdog (about 2 s, 1.4 to 3.8 s
+  across LSI tolerance) is fed once per main-loop pass, is frozen while a
+  debugger halts the core, and a watchdog reset is reported at boot.
+  HardFault (and unused system exceptions) save the stacked PC, LR and CFSR
+  in a `.noinit` record at the bottom of RAM, where a stack overflow reaches
+  last, and reset. The handler reads the stacked frame only if SP points
+  inside RAM. The record counts only if a marker and a check word over all
+  fields match (host-tested), so power-on garbage or a half-written record
+  is ignored; the next boot reports a valid one once.
 
 ## What is emulated and what is not
 
@@ -233,13 +246,16 @@ Not emulated, so not proven by these tests:
 - **No UART framing, noise or parity errors, and no overrun (ORE).** Those
   paths are covered by host tests of `serial_rx` only; the Renode overflow
   test exercises the software ring buffer.
-- **No I2C bus lockup.** The model never holds SDA low or sets BERR/ARLO,
-  so bus recovery runs in Renode only after a NACK (missing sensor) and is
-  otherwise unproven. The model also does not model per-byte ACK/NACK or
-  clock stretching.
-- **Fault and watchdog behaviour is only partly exercised.** The HardFault
-  capture across reset is tested; a watchdog reset and stack overflow are
-  not. The ADC model ignores sample time and resolution settings.
+- **No I2C bus lockup.** The model never holds SDA low or sets BERR/ARLO.
+  Recovery runs in Renode only after a NACK (missing sensor), and even then
+  the 9-clock loop never runs, because SDA always reads high there: only the
+  STOP and the peripheral reset are exercised. The model also does not model
+  per-byte ACK/NACK or clock stretching.
+- **Fault and watchdog behaviour is only partly exercised.** HardFault
+  capture across reset and a watchdog reboot are tested. The watchdog reset
+  cause is not (Renode's RCC reads IWDGRSTF as 0), nor are stack overflow,
+  a fault inside the fault handler, or the debug freeze. The ADC model
+  ignores sample time and resolution settings.
 - **Clocks.** The firmware stays on the 16 MHz HSI; no PLL setup is tested.
 
 Running this on a physical STM32F4 Discovery should work (same pins and

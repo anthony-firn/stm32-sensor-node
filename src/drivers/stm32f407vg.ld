@@ -9,6 +9,7 @@ MEMORY
 }
 
 _stack_size = 4K;
+_sram = ORIGIN(RAM);
 _estack = ORIGIN(RAM) + LENGTH(RAM);
 
 SECTIONS
@@ -26,6 +27,14 @@ SECTIONS
     .ARM.exidx : {
         *(.ARM.exidx*)
     } > FLASH
+
+    /* Bottom of RAM, not cleared at reset: the HardFault record. A stack
+     * overflow runs through .bss and .data before it reaches this. */
+    .noinit (NOLOAD) : {
+        . = ALIGN(4);
+        *(.noinit*)
+        . = ALIGN(4);
+    } > RAM
 
     _sidata = LOADADDR(.data);
 
@@ -46,14 +55,7 @@ SECTIONS
         _ebss = .;
     } > RAM
 
-    /* Not cleared at reset: the HardFault record lives here. */
-    .noinit (NOLOAD) : {
-        . = ALIGN(4);
-        *(.noinit*)
-        . = ALIGN(4);
-        _enoinit = .;
-    } > RAM
 
     /* Fail the link if the stack would not fit above .bss. */
-    ASSERT(_enoinit + _stack_size <= _estack, "RAM overflow: no room for the stack")
+    ASSERT(_ebss + _stack_size <= _estack, "RAM overflow: no room for the stack")
 }

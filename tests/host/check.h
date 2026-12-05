@@ -23,5 +23,6 @@ void test_touch(void);
 void test_sht4x(void);
 void test_sensor(void);
 void test_report(void);
+void test_fault_record(void);
 
 #endif

@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 *** Settings ***
 Documentation     End-to-end tests of the firmware ELF on an emulated STM32F4 Discovery.
-...               Timeouts are in emulated (virtual) seconds.
+...               Timeouts are in emulated (virtual) seconds. CI runs the suite
+...               twice: on the diag build (excluding tag `release`) and on the
+...               release build with --variable ELF:... (excluding tag `diag`).
 Library           ${CURDIR}/frames.py
 
 *** Variables ***
 ${UART}           sysbus.usart2
-# The diag build: release plus the stall/fault test commands.
+# Default: the diag build (release plus the stall/fault test commands).
 ${ELF}            ${CURDIR}/../../build/fw-diag/sensor-node.elf
 ${SENSOR}         sht4x: I2C.Sht4xWithFaults @ i2c1 0x44
 ${TEL}            \\$TEL,ms=(\\d+),seq=\\d+,
@@ -97,6 +99,7 @@ Should Change Telemetry Rate On Command
     Wait For Line On Uart     $OK,cmd=status,rate=250,
 
 Should Survive Receive Overflow Burst
+    [Tags]    diag
     Create Machine
     Start Emulation
     Wait For Line On Uart     ${TEL}    treatAsRegex=true    pauseEmulation=true
@@ -132,6 +135,7 @@ Should Report Missing Sensor And Keep Running
     Wait For Line On Uart     \\$OK,cmd=status,.*,crc_err=0,i2c_err=2,    treatAsRegex=true
 
 Should Report HardFault After Reset
+    [Tags]    diag
     Create Machine
     Start Emulation
     Wait For Line On Uart     ${TEL}    treatAsRegex=true
@@ -143,3 +147,25 @@ Should Report HardFault After Reset
     Frame Checksum Should Be Valid    ${f.Line}
     # Reported once, and the node is back to normal.
     Wait For Line On Uart     ${TEL}t=23\\.45,    treatAsRegex=true
+
+Should Reset Through The Watchdog When The Loop Stalls
+    [Tags]    diag
+    Create Machine
+    Start Emulation
+    Wait For Line On Uart     ${TEL}    treatAsRegex=true
+    # The main loop feeds the ~2 s independent watchdog once per pass. Blocking
+    # it for 3 s must reset the chip. Renode's RCC model reads the reset-cause
+    # flag (IWDGRSTF) as 0, so only the reboot can be checked, not the cause.
+    Write Line To Uart        stall 3000
+    Wait For Line On Uart     sensor-node 0.2.0 (STM32F407, bare metal)    timeout=4
+    Wait For Line On Uart     ${TEL}t=23\\.45,    treatAsRegex=true
+
+Should Not Offer Diagnostic Commands In Release Build
+    [Tags]    release
+    Create Machine
+    Start Emulation
+    Wait For Line On Uart     ${TEL}    treatAsRegex=true
+    Write Line To Uart        stall 200
+    Wait For Line On Uart     \\$ERR,ms=\\d+,src=console,code=unknown\\*    treatAsRegex=true
+    Write Line To Uart        fault
+    Wait For Line On Uart     \\$ERR,ms=\\d+,src=console,code=unknown\\*    treatAsRegex=true

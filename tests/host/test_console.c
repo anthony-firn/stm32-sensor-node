@@ -79,7 +79,8 @@ static void test_commands(void)
     c = cmd_parse("stall 200");
     CHECK(c.id == CMD_STALL && c.arg == 200);
     CHECK(cmd_parse("stall 0").id == CMD_ERR_ARG);
-    CHECK(cmd_parse("stall 1001").id == CMD_ERR_ARG);
+    CHECK(cmd_parse("stall 5000").id == CMD_STALL);
+    CHECK(cmd_parse("stall 5001").id == CMD_ERR_ARG);
     CHECK(cmd_parse("stall").id == CMD_ERR_ARG);
     CHECK(cmd_parse("fault").id == CMD_FAULT);
     CHECK(cmd_parse("fault 1").id == CMD_ERR_ARG);

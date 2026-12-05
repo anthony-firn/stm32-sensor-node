@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "board.h"
 
+#include "fault_record.h"
 #include "stm32f4xx.h"
 
-#define FAULT_MAGIC 0xFA17C0DEu
+#define FRAME_WORDS 8u /* r0 r1 r2 r3 r12 lr pc xpsr */
 #define IWDG_KEY_START 0xCCCCu
 #define IWDG_KEY_UNLOCK 0x5555u
 #define IWDG_KEY_FEED 0xAAAAu
@@ -14,13 +15,11 @@ uint32_t SystemCoreClock = BOARD_HCLK_HZ; /* declared by the CMSIS device header
 
 static volatile uint32_t g_millis;
 
-/* Survives a reset: placed in .noinit, which Reset_Handler leaves alone. */
-static struct {
-    uint32_t magic;
-    uint32_t pc;
-    uint32_t lr;
-    uint32_t cfsr;
-} g_fault __attribute__((section(".noinit")));
+/* Survives a reset: .noinit sits at the bottom of RAM, which Reset_Handler
+ * leaves alone and a stack overflow reaches last. */
+static volatile fault_record_t g_fault __attribute__((section(".noinit")));
+
+extern uint32_t _sram[], _estack[]; /* linker script */
 
 void SysTick_Handler(void);
 void HardFault_Handler(void);
@@ -41,26 +40,22 @@ __attribute__((naked)) void HardFault_Handler(void)
                    "b fault_capture \n");
 }
 
-/* frame[]: r0 r1 r2 r3 r12 lr pc xpsr */
+/* Only reads the stacked frame if it lies inside RAM: reading a bad SP
+ * would fault again and lock the core up until the watchdog fires. */
 __attribute__((used, noreturn)) void fault_capture(const uint32_t *frame)
 {
-    g_fault.pc = frame[6];
-    g_fault.lr = frame[5];
-    g_fault.cfsr = SCB->CFSR;
-    g_fault.magic = FAULT_MAGIC;
+    const uintptr_t sp = (uintptr_t)frame;
+    const bool readable = (sp % 4u == 0u) && sp >= (uintptr_t)_sram &&
+                          sp + FRAME_WORDS * 4u <= (uintptr_t)_estack;
+
+    fault_record_save(&g_fault, readable ? frame[6] : FAULT_RECORD_UNKNOWN,
+                      readable ? frame[5] : FAULT_RECORD_UNKNOWN, SCB->CFSR);
     NVIC_SystemReset();
 }
 
 bool board_take_fault(uint32_t *pc, uint32_t *lr, uint32_t *cfsr)
 {
-    if (g_fault.magic != FAULT_MAGIC) {
-        return false;
-    }
-    *pc = g_fault.pc;
-    *lr = g_fault.lr;
-    *cfsr = g_fault.cfsr;
-    g_fault.magic = 0u;
-    return true;
+    return fault_record_take(&g_fault, pc, lr, cfsr);
 }
 
 void board_init(void)
@@ -92,6 +87,8 @@ void board_wait_for_interrupt(void)
 
 void board_watchdog_start(void)
 {
+    /* Stop the watchdog while a debugger halts the core. */
+    DBGMCU->APB1FZ |= DBGMCU_APB1_FZ_DBG_IWDG_STOP;
     IWDG->KR = IWDG_KEY_START;
     IWDG->KR = IWDG_KEY_UNLOCK;
     IWDG->PR = IWDG_PRESCALER_64;

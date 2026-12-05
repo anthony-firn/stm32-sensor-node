@@ -34,9 +34,11 @@ void i2c_init(void)
     peripheral_init();
 }
 
+/* At least 5 us (half a 100 kHz clock). About 10-12 us at 16 MHz with -Os;
+ * the exact time depends on the compiler, which is fine for recovery. */
 static void half_bit_delay(void)
 {
-    for (volatile uint32_t i = 0u; i < 16u; i++) { /* about 5 us at 16 MHz */
+    for (volatile uint32_t i = 0u; i < 16u; i++) {
     }
 }
 
@@ -44,6 +46,7 @@ static void half_bit_delay(void)
  * it lets go (9 pulses finish any byte), make a STOP, then reset the I2C block. */
 static i2c_status_t recover(i2c_status_t why)
 {
+    I2C1->CR1 = 0u; /* PE off first, so the peripheral cannot drive the pins (ES0182) */
     gpio_open_drain_output(BOARD_I2C_PORT, BOARD_I2C_SCL_PIN);
     gpio_open_drain_output(BOARD_I2C_PORT, BOARD_I2C_SDA_PIN);
     for (unsigned i = 0u; i < 9u && !gpio_read(BOARD_I2C_PORT, BOARD_I2C_SDA_PIN); i++) {
