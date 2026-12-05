@@ -28,14 +28,6 @@ SECTIONS
         *(.ARM.exidx*)
     } > FLASH
 
-    /* Bottom of RAM, not cleared at reset: the HardFault record. A stack
-     * overflow runs through .bss and .data before it reaches this. */
-    .noinit (NOLOAD) : {
-        . = ALIGN(4);
-        *(.noinit*)
-        . = ALIGN(4);
-    } > RAM
-
     _sidata = LOADADDR(.data);
 
     .data : {
@@ -46,6 +38,15 @@ SECTIONS
         _edata = .;
     } > RAM AT > FLASH
 
+    /* Not cleared at reset: the HardFault record. Kept below .bss, so a stack
+     * overflow runs through .bss before it reaches the record. Placed after
+     * .data so it shares that segment and no loader writes RAM here. */
+    .noinit (NOLOAD) : {
+        . = ALIGN(4);
+        *(.noinit*)
+        . = ALIGN(4);
+    } > RAM
+
     .bss (NOLOAD) : {
         . = ALIGN(4);
         _sbss = .;
@@ -54,7 +55,6 @@ SECTIONS
         . = ALIGN(4);
         _ebss = .;
     } > RAM
-
 
     /* Fail the link if the stack would not fit above .bss. */
     ASSERT(_ebss + _stack_size <= _estack, "RAM overflow: no room for the stack")

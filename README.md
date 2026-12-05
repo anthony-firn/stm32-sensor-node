@@ -116,16 +116,16 @@ make size        # flash and RAM use of both
 
 `build/fw/` is the release build. `build/fw-diag/` adds the `stall` and
 `fault` test commands (`-DDIAG_COMMANDS`). CI runs the Renode suite on both:
-every test on the diag build except the release-only one, and every test
-that needs no diag command (6 of 10, plus a check that `stall` and `fault`
-are unknown there) on the release build.
+9 tests on the diag build, and on the release build the 6 tests that need
+no diag command plus a release-only check that `stall` and `fault` are
+unknown there.
 
 With arm-none-eabi-gcc 13.2.1 at `-Os`:
 
 | Build   | Flash   | Static RAM (`.bss` + `.noinit`) |
 |---------|---------|---------------------------------|
-| release | 6,060 B | 228 B                           |
-| diag    | 6,184 B | 228 B                           |
+| release | 6,188 B | 232 B                           |
+| diag    | 6,248 B | 232 B                           |
 
 The stack is the rest of the 128 KiB SRAM; the linker script fails
 the build if less than 4 KiB is left (a link-time budget, not a runtime
@@ -214,8 +214,8 @@ CRC fault injection.
   across LSI tolerance) is fed once per main-loop pass, is frozen while a
   debugger halts the core, and a watchdog reset is reported at boot.
   HardFault (and unused system exceptions) save the stacked PC, LR and CFSR
-  in a `.noinit` record at the bottom of RAM, where a stack overflow reaches
-  last, and reset. The handler reads the stacked frame only if SP points
+  in a `.noinit` record below `.bss` (so a stack overflow reaches it after
+  `.bss`), and reset. The handler reads the stacked frame only if SP points
   inside RAM. The record counts only if a marker and a check word over all
   fields match (host-tested), so power-on garbage or a half-written record
   is ignored; the next boot reports a valid one once.

@@ -15,8 +15,8 @@ uint32_t SystemCoreClock = BOARD_HCLK_HZ; /* declared by the CMSIS device header
 
 static volatile uint32_t g_millis;
 
-/* Survives a reset: .noinit sits at the bottom of RAM, which Reset_Handler
- * leaves alone and a stack overflow reaches last. */
+/* Survives a reset: .noinit sits below .bss, which Reset_Handler leaves
+ * alone and a stack overflow reaches after .bss. */
 static volatile fault_record_t g_fault __attribute__((section(".noinit")));
 
 extern uint32_t _sram[], _estack[]; /* linker script */
