@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Vector table and reset handler for the STM32F407 (Cortex-M4). */
+#include <stddef.h>
 #include <stdint.h>
 
 #include "stm32f4xx.h"
@@ -30,14 +31,15 @@ void HardFault_Handler(void)
 
 void Reset_Handler(void)
 {
-    const uint32_t *src = _sidata;
+    /* Sizes from addresses, so no pointers to different objects are compared. */
+    const size_t data_words = ((uintptr_t)_edata - (uintptr_t)_sdata) / sizeof(uint32_t);
+    const size_t bss_words = ((uintptr_t)_ebss - (uintptr_t)_sbss) / sizeof(uint32_t);
 
-    for (uint32_t *dst = _sdata; dst < _edata; dst++) {
-        *dst = *src;
-        src++;
+    for (size_t i = 0u; i < data_words; i++) {
+        _sdata[i] = _sidata[i];
     }
-    for (uint32_t *dst = _sbss; dst < _ebss; dst++) {
-        *dst = 0u;
+    for (size_t i = 0u; i < bss_words; i++) {
+        _sbss[i] = 0u;
     }
     (void)main();
     for (;;) {

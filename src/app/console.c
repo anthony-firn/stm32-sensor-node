@@ -121,10 +121,13 @@ cmd_t cmd_parse(const char *line)
 
     if (token_is(name, name_len, "status") || token_is(name, name_len, "help")) {
         cmd.id = (arg_len == 0u) ? (name[0] == 's' ? CMD_STATUS : CMD_HELP) : CMD_ERR_ARG;
-    } else if (token_is(name, name_len, "rate")) {
+    } else if (token_is(name, name_len, "rate") || token_is(name, name_len, "stall")) {
+        const bool is_rate = (name[0] == 'r');
+        const uint32_t min = is_rate ? RATE_MIN_MS : 1u;
+        const uint32_t max = is_rate ? RATE_MAX_MS : STALL_MAX_MS;
         uint32_t ms = 0u;
-        if (extra_len == 0u && parse_u32(arg, arg_len, RATE_MAX_MS, &ms) && ms >= RATE_MIN_MS) {
-            cmd.id = CMD_RATE;
+        if (extra_len == 0u && parse_u32(arg, arg_len, max, &ms) && ms >= min) {
+            cmd.id = is_rate ? CMD_RATE : CMD_STALL;
             cmd.arg = ms;
         } else {
             cmd.id = CMD_ERR_ARG;

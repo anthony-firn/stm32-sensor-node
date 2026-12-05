@@ -40,6 +40,7 @@ $OK,cmd=rate,rate=250*59
 |--------------|-----------------------------------------------------------------------|
 | `status`     | `$OK,cmd=status,rate=..,uptime=..,tel=..,touch=..,crc_err=..,i2c_err=..,adc_err=..,rx_dropped=..*CS` |
 | `rate <ms>`  | `$OK,cmd=rate,rate=<ms>*CS`, ms in 20..60000; else `$ERR,...,code=bad-arg` |
+| `stall <ms>` | Diagnostic: blocks the main loop for 1..1000 ms while interrupts keep running, then `$OK,cmd=stall,stall=<ms>*CS` |
 | `help`       | `$OK,cmd=help,usage=...*CS`                                           |
 | anything else| `$ERR,...,src=console,code=unknown*CS`                                |
 
@@ -119,7 +120,7 @@ make tidy        # clang-tidy on the hardware-free modules, warnings are errors
 | Corrupted CRC rejected | Flip a bit in the next frame's temperature CRC; expect `$ERR,...,code=crc`, then a good frame, then `crc_err=1` in `status`. |
 | Touch press and release | Drop the ADC input from 2000 to 1800 counts; expect a press event, the LED on, `touch=1` in telemetry; restore it and expect a release and the LED off. |
 | Rate command | `rate 250`, then two consecutive frames must be exactly 250 ms apart (firmware timestamps); `rate 5` is rejected. |
-| RX overflow burst | 201 bytes reach a 64-byte ring in one interrupt. Expect exactly 137 dropped, the damaged line rejected with `code=overflow`, the next command answered correctly, and valid telemetry afterwards. |
+| RX overflow burst | `stall 200` blocks the main loop; a 201-byte burst then arrives at 115200 baud while the RX interrupt keeps filling the 64-byte ring. Expect exactly 137 bytes dropped, the damaged line rejected with `code=overflow`, the next command answered correctly, and valid telemetry afterwards. |
 
 The sensor is Renode's own `SHT45` model, so the firmware's CRC and scaling
 are checked against an independent implementation. The only project-written
@@ -165,9 +166,11 @@ Not emulated, so not proven by these tests:
   peripheral of an STM32L/F0/G0 part or a charge-transfer scheme on timer
   capture.)
 - **Timing is not cycle-accurate.** Renode executes instructions in blocks
-  and advances virtual time; bus timing, clock stretching, interrupt latency
-  and UART bit timing are not modelled. The 250 ms rate check uses the
-  firmware's own SysTick timestamps, which Renode does keep consistent.
+  and advances virtual time; instruction timing, bus timing, clock
+  stretching and interrupt latency are not modelled. The UART model spaces
+  received characters by the baud rate set in BRR, at character (not bit)
+  level. The 250 ms rate check uses the firmware's own SysTick timestamps,
+  which Renode keeps consistent with virtual time.
 - **Peripheral models are partial.** The I2C model does not model ACK/NACK
   per byte or clock stretching; the UART model never raises overrun (ORE),
   so the overflow test exercises the software ring buffer, not the hardware

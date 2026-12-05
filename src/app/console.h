@@ -34,11 +34,13 @@ line_result_t line_feed(line_asm_t *la, uint8_t byte);
 
 #define RATE_MIN_MS 20u
 #define RATE_MAX_MS 60000u
+#define STALL_MAX_MS 1000u
 
 typedef enum {
     CMD_STATUS,
     CMD_RATE,
     CMD_HELP,
+    CMD_STALL,
     CMD_ERR_UNKNOWN,
     CMD_ERR_ARG,
 } cmd_id_t;
@@ -48,7 +50,10 @@ typedef struct {
     uint32_t arg;
 } cmd_t;
 
-/* Grammar: "status" | "help" | "rate <ms>", ms in [RATE_MIN_MS, RATE_MAX_MS].
+/* Grammar: "status" | "help" | "rate <ms>" | "stall <ms>"
+ *   rate:  telemetry period, ms in [RATE_MIN_MS, RATE_MAX_MS]
+ *   stall: diagnostic, blocks the main loop for 1..STALL_MAX_MS ms (interrupts
+ *          keep running), e.g. to show receive overflow handling.
  * Tokens are separated by one or more spaces; commands are lower case. */
 cmd_t cmd_parse(const char *line);
 

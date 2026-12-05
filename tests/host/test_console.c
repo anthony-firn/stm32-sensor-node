@@ -75,6 +75,12 @@ static void test_commands(void)
     CHECK(cmd_parse("rate 100 200").id == CMD_ERR_ARG);
     c = cmd_parse("rate 00100");
     CHECK(c.id == CMD_RATE && c.arg == 100);
+
+    c = cmd_parse("stall 200");
+    CHECK(c.id == CMD_STALL && c.arg == 200);
+    CHECK(cmd_parse("stall 0").id == CMD_ERR_ARG);
+    CHECK(cmd_parse("stall 1001").id == CMD_ERR_ARG);
+    CHECK(cmd_parse("stall").id == CMD_ERR_ARG);
 }
 
 void test_console(void)

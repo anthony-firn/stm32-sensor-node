@@ -83,12 +83,16 @@ jobs:
           python -m pip install -q -r "$RUNNER_TEMP/renode/tests/requirements.txt"
           echo "$RUNNER_TEMP/renode" >> "$GITHUB_PATH"
       - name: Run Robot tests
-        run: renode-test tests/renode/sensor_node.robot --results-dir renode-results
+        run: renode-test tests/renode/sensor_node.robot
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: renode-results
-          path: renode-results
+          path: |
+            robot_output.xml
+            log.html
+            report.html
+            logs/
           if-no-files-found: ignore
 
   static-analysis:
@@ -105,4 +109,5 @@ jobs:
           cppcheck --version
           clang-tidy --version | head -n2
       - run: make cppcheck
-      - run: make tidy
+      - if: success() || failure()
+        run: make tidy

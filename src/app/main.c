@@ -89,7 +89,14 @@ static void run_command(const char *text, uint32_t now)
         break;
     case CMD_HELP:
         frame_add_str(&f, "cmd", "help");
-        frame_add_str(&f, "usage", "status|rate <20-60000>|help");
+        frame_add_str(&f, "usage", "status|rate <20-60000>|stall <1-1000>|help");
+        break;
+    case CMD_STALL:
+        /* Diagnostic: hold the main loop while the RX interrupt keeps filling the ring. */
+        while (board_millis() - now < cmd.arg) {
+        }
+        frame_add_str(&f, "cmd", "stall");
+        frame_add_u32(&f, "stall", cmd.arg);
         break;
     case CMD_ERR_ARG:
         send_error("console", "bad-arg");

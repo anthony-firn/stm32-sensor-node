@@ -6,6 +6,10 @@ using "platforms/boards/stm32f4_discovery-kit.repl"
 nvic:
     systickFrequency: 16000000
 
+// The UART model derives character timing from BRR and this clock (PCLK1).
+usart2:
+    frequency: 16000000
+
 // The stock stm32f4.repl has no ADC. Renode's STM32_ADC has the F4 register layout.
 adc1: Analog.STM32_ADC @ sysbus 0x40012000
     IRQ -> nvic@18

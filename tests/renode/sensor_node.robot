@@ -78,7 +78,7 @@ Should Change Telemetry Rate On Command
     ${period}=    Evaluate    int(${b.Groups[0]}) - int(${a.Groups[0]})
     Should Be Equal As Integers    ${period}    250
     Write Line To Uart        rate 5
-    Wait For Line On Uart     src=console,code=bad-arg*
+    Wait For Line On Uart     \\$ERR,ms=\\d+,src=console,code=bad-arg\\*    treatAsRegex=true
     Write Line To Uart        status
     Wait For Line On Uart     $OK,cmd=status,rate=250,
 
@@ -86,12 +86,14 @@ Should Survive Receive Overflow Burst
     Create Machine
     Start Emulation
     Wait For Line On Uart     ${TEL}    treatAsRegex=true    pauseEmulation=true
-    # 200 bytes + CR arrive while the CPU is paused, so the RX ISR sees all 201
-    # at once: 64 fit in the ring, 137 (including the CR) are dropped.
+    # Queued while paused, then delivered at 115200 baud: a command that blocks
+    # the main loop for 200 ms, then a 201-byte burst (about 17 ms on the wire).
+    # The RX interrupt keeps running: 64 bytes fit in the ring, 137 (including
+    # the burst's CR) are dropped.
     ${burst}=    Evaluate     "x" * 200
+    Write Line To Uart        stall 200
     Write Line To Uart        ${burst}
-    # Let the main loop drain the ring, then send a real command.
-    Wait For Line On Uart     ${TEL}    treatAsRegex=true    pauseEmulation=true
+    Wait For Line On Uart     $OK,cmd=stall,stall=200*
     Write Line To Uart        status
     ${e}=    Wait For Line On Uart    \\$ERR,ms=\\d+,src=console,code=overflow\\*    treatAsRegex=true
     Frame Checksum Should Be Valid    ${e.Line}
