@@ -1,0 +1,108 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Pinned tool versions. Renode is verified against the release's SHA-256.
+  RENODE_VERSION: "1.17.1"
+  RENODE_SHA256: "ac94177678f0ad8f76f0a95bb1b8ad666b448d9a71545b1a06c80b3a847f8d9c"
+  ARM_GCC_APT: "gcc-arm-none-eabi=15:13.2.rel1-2 libnewlib-arm-none-eabi=4.4.0.20231231-2"
+  ANALYSIS_APT: "cppcheck=2.13.0-2ubuntu3 clang-tidy=1:18.0-59~exp2"
+
+jobs:
+  host-tests:
+    name: Host unit tests (ASan + UBSan, TSan)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: gcc --version | head -n1
+      - run: make test
+      - run: make test-tsan
+
+  firmware:
+    name: Cross-build (arm-none-eabi-gcc, -Werror)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Arm GNU toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends $ARM_GCC_APT
+          arm-none-eabi-gcc --version | head -n1
+      - run: make firmware
+      - name: Flash and RAM size
+        run: |
+          make --no-print-directory size | tee size.txt
+          {
+            echo '### Firmware size'
+            echo '```'
+            cat size.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firmware
+          path: |
+            build/fw/sensor-node.elf
+            build/fw/sensor-node.map
+          if-no-files-found: error
+
+  renode:
+    name: Renode Robot tests
+    needs: firmware
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: firmware
+          path: build/fw
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Install Renode
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/renode.tar.gz" \
+            "https://github.com/renode/renode/releases/download/v${RENODE_VERSION}/renode-${RENODE_VERSION}.linux-portable.tar.gz"
+          echo "${RENODE_SHA256}  $RUNNER_TEMP/renode.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/renode"
+          tar -xzf "$RUNNER_TEMP/renode.tar.gz" -C "$RUNNER_TEMP/renode" --strip-components=1
+          python -m pip install -q -r "$RUNNER_TEMP/renode/tests/requirements.txt"
+          echo "$RUNNER_TEMP/renode" >> "$GITHUB_PATH"
+      - name: Run Robot tests
+        run: renode-test tests/renode/sensor_node.robot --results-dir renode-results
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: renode-results
+          path: renode-results
+          if-no-files-found: ignore
+
+  static-analysis:
+    name: Static analysis (cppcheck, clang-tidy)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install analysers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends $ANALYSIS_APT
+          cppcheck --version
+          clang-tidy --version | head -n2
+      - run: make cppcheck
+      - run: make tidy

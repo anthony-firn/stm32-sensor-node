@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: Apache-2.0
+// STM32F4 Discovery as Renode ships it, plus what this firmware needs.
+using "platforms/boards/stm32f4_discovery-kit.repl"
+
+// SysTick counts HCLK; the firmware keeps the 16 MHz HSI reset clock.
+nvic:
+    systickFrequency: 16000000
+
+// The stock stm32f4.repl has no ADC. Renode's STM32_ADC has the F4 register layout.
+adc1: Analog.STM32_ADC @ sysbus 0x40012000
+    IRQ -> nvic@18
+
+// Renode's SHT45 model behind a small test-only fault injector (Sht4xWithFaults.cs).
+sht4x: I2C.Sht4xWithFaults @ i2c1 0x44
