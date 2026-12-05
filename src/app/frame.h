@@ -11,7 +11,7 @@
  * CS is the XOR of every character between '$' and '*', as two upper-case
  * hex digits. A frame that would not fit is truncated and marked invalid.
  */
-#define FRAME_MAX_LEN 112u
+#define FRAME_MAX_LEN 160u /* worst case is checked in report.c */
 
 typedef struct {
     char buf[FRAME_MAX_LEN];
@@ -25,6 +25,8 @@ void frame_add_u32(frame_t *f, const char *key, uint32_t value);
 /* Fixed point with two decimals: 2345 -> "23.45", -50 -> "-0.50". */
 void frame_add_centi(frame_t *f, const char *key, int32_t centi);
 void frame_add_str(frame_t *f, const char *key, const char *value);
+/* "0x" and 8 upper-case hex digits. */
+void frame_add_hex(frame_t *f, const char *key, uint32_t value);
 /* Appends "*CS\r\n". Returns the frame length, or 0 if it overflowed. */
 size_t frame_end(frame_t *f);
 

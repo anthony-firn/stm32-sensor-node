@@ -33,10 +33,13 @@ typedef struct {
 
 bool serial_rx_init(serial_rx_t *rx, uint8_t *storage, uint32_t capacity);
 
-/* Producer: call from the RX ISR for every received byte. */
-void serial_rx_isr_byte(serial_rx_t *rx, uint8_t byte);
-/* Producer: the hardware lost a byte (overrun) before the next one. */
-void serial_rx_isr_lost(serial_rx_t *rx);
+/* Receive-error flags, as the UART reports them with a byte. */
+#define SERIAL_RX_ERR_BYTE 0x1u    /* framing, noise or parity error: this byte is bad */
+#define SERIAL_RX_ERR_OVERRUN 0x2u /* bytes AFTER this one were lost (the F4 keeps the
+                                      older byte in DR and loses the newer ones) */
+
+/* Producer: call from the RX ISR for every byte read from the data register. */
+void serial_rx_isr_receive(serial_rx_t *rx, uint8_t byte, unsigned errors);
 
 /* Consumer: call from the main loop. */
 bool serial_rx_read(serial_rx_t *rx, uint8_t *byte);

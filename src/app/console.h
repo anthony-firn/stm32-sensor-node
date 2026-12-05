@@ -40,7 +40,8 @@ typedef enum {
     CMD_STATUS,
     CMD_RATE,
     CMD_HELP,
-    CMD_STALL,
+    CMD_STALL, /* DIAG_COMMANDS builds only */
+    CMD_FAULT, /* DIAG_COMMANDS builds only */
     CMD_ERR_UNKNOWN,
     CMD_ERR_ARG,
 } cmd_id_t;
@@ -50,10 +51,12 @@ typedef struct {
     uint32_t arg;
 } cmd_t;
 
-/* Grammar: "status" | "help" | "rate <ms>" | "stall <ms>"
+/* Grammar: "status" | "help" | "rate <ms>", plus in DIAG_COMMANDS builds
+ * "stall <ms>" and "fault".
  *   rate:  telemetry period, ms in [RATE_MIN_MS, RATE_MAX_MS]
- *   stall: diagnostic, blocks the main loop for 1..STALL_MAX_MS ms (interrupts
- *          keep running), e.g. to show receive overflow handling.
+ *   stall: blocks the main loop for 1..STALL_MAX_MS ms (interrupts keep
+ *          running), to show receive overflow handling
+ *   fault: triggers a HardFault, to show fault capture across reset
  * Tokens are separated by one or more spaces; commands are lower case. */
 cmd_t cmd_parse(const char *line);
 

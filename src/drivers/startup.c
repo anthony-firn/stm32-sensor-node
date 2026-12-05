@@ -12,22 +12,9 @@ extern uint32_t _sidata[], _sdata[], _edata[], _sbss[], _ebss[], _estack[];
 
 int main(void);
 void Reset_Handler(void);
-void Default_Handler(void);
-void HardFault_Handler(void);
+void HardFault_Handler(void); /* board.c: records the fault, then resets */
 void SysTick_Handler(void);
 void USART2_IRQHandler(void);
-
-void Default_Handler(void)
-{
-    for (;;) {
-    }
-}
-
-void HardFault_Handler(void)
-{
-    for (;;) {
-    }
-}
 
 void Reset_Handler(void)
 {
@@ -51,19 +38,20 @@ void Reset_Handler(void)
 /*
  * Only the exceptions and IRQs this firmware enables have handlers. A slot
  * left NULL can only be fetched if its source is enabled, and jumping to
- * address 0 faults, so a wiring mistake ends in HardFault_Handler.
+ * address 0 faults, so a wiring mistake ends in HardFault_Handler. Unused
+ * system exceptions also go there, so nothing spins silently.
  */
 __attribute__((section(".isr_vector"), used))
 const vector_t g_vectors[IRQ(82)] = {
     [0] = (vector_t)(uintptr_t)_estack,
     [1] = Reset_Handler,
-    [2] = Default_Handler,   /* NMI */
+    [2] = HardFault_Handler, /* NMI */
     [3] = HardFault_Handler,
     [4] = HardFault_Handler, /* MemManage (disabled: escalates) */
     [5] = HardFault_Handler, /* BusFault */
     [6] = HardFault_Handler, /* UsageFault */
-    [11] = Default_Handler,  /* SVCall */
-    [14] = Default_Handler,  /* PendSV */
+    [11] = HardFault_Handler, /* SVCall */
+    [14] = HardFault_Handler, /* PendSV */
     [15] = SysTick_Handler,
     [IRQ(USART2_IRQn)] = USART2_IRQHandler,
 };

@@ -81,6 +81,8 @@ static void test_commands(void)
     CHECK(cmd_parse("stall 0").id == CMD_ERR_ARG);
     CHECK(cmd_parse("stall 1001").id == CMD_ERR_ARG);
     CHECK(cmd_parse("stall").id == CMD_ERR_ARG);
+    CHECK(cmd_parse("fault").id == CMD_FAULT);
+    CHECK(cmd_parse("fault 1").id == CMD_ERR_ARG);
 }
 
 void test_console(void)

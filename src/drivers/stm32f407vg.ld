@@ -46,6 +46,14 @@ SECTIONS
         _ebss = .;
     } > RAM
 
+    /* Not cleared at reset: the HardFault record lives here. */
+    .noinit (NOLOAD) : {
+        . = ALIGN(4);
+        *(.noinit*)
+        . = ALIGN(4);
+        _enoinit = .;
+    } > RAM
+
     /* Fail the link if the stack would not fit above .bss. */
-    ASSERT(_ebss + _stack_size <= _estack, "RAM overflow: no room for the stack")
+    ASSERT(_enoinit + _stack_size <= _estack, "RAM overflow: no room for the stack")
 }

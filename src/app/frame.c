@@ -90,9 +90,19 @@ void frame_add_str(frame_t *f, const char *key, const char *value)
     put_str(f, value);
 }
 
+static const char hex[] = "0123456789ABCDEF";
+
+void frame_add_hex(frame_t *f, const char *key, uint32_t value)
+{
+    put_key(f, key);
+    put_str(f, "0x");
+    for (int shift = 28; shift >= 0; shift -= 4) {
+        put_char(f, hex[(value >> (unsigned)shift) & 0x0Fu], true);
+    }
+}
+
 size_t frame_end(frame_t *f)
 {
-    static const char hex[] = "0123456789ABCDEF";
 
     if (!f->ok) {
         return 0u;

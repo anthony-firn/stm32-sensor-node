@@ -17,8 +17,8 @@ void uart_init(uint32_t baud)
     RCC->APB1ENR |= RCC_APB1ENR_USART2EN;
     (void)RCC->APB1ENR;
 
-    gpio_alternate(GPIOA, 2u, 7u, false);
-    gpio_alternate(GPIOA, 3u, 7u, false);
+    gpio_alternate(BOARD_UART_PORT, BOARD_UART_TX_PIN, BOARD_UART_AF, false);
+    gpio_alternate(BOARD_UART_PORT, BOARD_UART_RX_PIN, BOARD_UART_AF, false);
 
     (void)serial_rx_init(&rx, rx_storage, UART_RX_CAPACITY);
 
@@ -34,13 +34,18 @@ void USART2_IRQHandler(void)
 {
     uint32_t sr = USART2->SR;
 
-    /* Drain everything the peripheral holds; reading DR after SR clears RXNE and ORE. */
+    /* Drain everything the peripheral holds. Reading DR after SR clears RXNE
+     * and the error flags (ORE, NE, FE, PE). */
     while ((sr & (USART_SR_RXNE | USART_SR_ORE)) != 0u) {
         const uint8_t byte = (uint8_t)USART2->DR;
-        if ((sr & USART_SR_ORE) != 0u) {
-            serial_rx_isr_lost(&rx);
+        unsigned errors = 0u;
+        if ((sr & (USART_SR_FE | USART_SR_NE | USART_SR_PE)) != 0u) {
+            errors |= SERIAL_RX_ERR_BYTE;
         }
-        serial_rx_isr_byte(&rx, byte);
+        if ((sr & USART_SR_ORE) != 0u) {
+            errors |= SERIAL_RX_ERR_OVERRUN;
+        }
+        serial_rx_isr_receive(&rx, byte, errors);
         sr = USART2->SR;
     }
 }

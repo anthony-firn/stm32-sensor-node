@@ -7,38 +7,77 @@
 
 #define I2C_TIMEOUT_MS 5u
 #define I2C_SPEED_HZ 100000u
+#define SR1_ERRORS (I2C_SR1_AF | I2C_SR1_BERR | I2C_SR1_ARLO)
+
+static void peripheral_init(void)
+{
+    I2C1->CR1 = I2C_CR1_SWRST; /* clears a stuck BUSY flag too */
+    I2C1->CR1 = 0u;
+    I2C1->CR2 = BOARD_PCLK1_HZ / 1000000u;            /* FREQ in MHz */
+    I2C1->CCR = BOARD_PCLK1_HZ / (2u * I2C_SPEED_HZ); /* standard mode */
+    I2C1->TRISE = (BOARD_PCLK1_HZ / 1000000u) + 1u;   /* 1000 ns max rise */
+    I2C1->CR1 = I2C_CR1_PE;
+}
+
+static void pins_to_i2c(void)
+{
+    gpio_alternate(BOARD_I2C_PORT, BOARD_I2C_SCL_PIN, BOARD_I2C_AF, true);
+    gpio_alternate(BOARD_I2C_PORT, BOARD_I2C_SDA_PIN, BOARD_I2C_AF, true);
+}
 
 void i2c_init(void)
 {
     RCC->AHB1ENR |= RCC_AHB1ENR_GPIOBEN;
     RCC->APB1ENR |= RCC_APB1ENR_I2C1EN;
     (void)RCC->APB1ENR;
-
-    gpio_alternate(GPIOB, 6u, 4u, true);
-    gpio_alternate(GPIOB, 9u, 4u, true);
-
-    I2C1->CR1 = I2C_CR1_SWRST;
-    I2C1->CR1 = 0u;
-    I2C1->CR2 = BOARD_PCLK1_HZ / 1000000u;                /* FREQ in MHz */
-    I2C1->CCR = BOARD_PCLK1_HZ / (2u * I2C_SPEED_HZ);     /* standard mode */
-    I2C1->TRISE = (BOARD_PCLK1_HZ / 1000000u) + 1u;      /* 1000 ns max rise */
-    I2C1->CR1 = I2C_CR1_PE;
+    pins_to_i2c();
+    peripheral_init();
 }
 
-/* Waits for any bit of `mask` in SR1. SR1 is read once per pass because
- * reading it is part of clearing some flags. */
+static void half_bit_delay(void)
+{
+    for (volatile uint32_t i = 0u; i < 16u; i++) { /* about 5 us at 16 MHz */
+    }
+}
+
+/* A target reset mid-byte can hold SDA low forever. Clock SCL by hand until
+ * it lets go (9 pulses finish any byte), make a STOP, then reset the I2C block. */
+static i2c_status_t recover(i2c_status_t why)
+{
+    gpio_open_drain_output(BOARD_I2C_PORT, BOARD_I2C_SCL_PIN);
+    gpio_open_drain_output(BOARD_I2C_PORT, BOARD_I2C_SDA_PIN);
+    for (unsigned i = 0u; i < 9u && !gpio_read(BOARD_I2C_PORT, BOARD_I2C_SDA_PIN); i++) {
+        gpio_write(BOARD_I2C_PORT, BOARD_I2C_SCL_PIN, false);
+        half_bit_delay();
+        gpio_write(BOARD_I2C_PORT, BOARD_I2C_SCL_PIN, true);
+        half_bit_delay();
+    }
+    gpio_write(BOARD_I2C_PORT, BOARD_I2C_SCL_PIN, false); /* STOP: SDA rises while SCL is high */
+    gpio_write(BOARD_I2C_PORT, BOARD_I2C_SDA_PIN, false);
+    half_bit_delay();
+    gpio_write(BOARD_I2C_PORT, BOARD_I2C_SCL_PIN, true);
+    half_bit_delay();
+    gpio_write(BOARD_I2C_PORT, BOARD_I2C_SDA_PIN, true);
+    half_bit_delay();
+    pins_to_i2c();
+    peripheral_init();
+    return why;
+}
+
+/* Waits for any bit of `mask` in SR1, failing early on AF/BERR/ARLO. SR1 is
+ * read once per pass because reading it is part of clearing some flags. */
 static i2c_status_t wait_sr1(uint32_t mask)
 {
     const uint32_t start = board_millis();
 
     for (;;) {
         const uint32_t sr1 = I2C1->SR1;
+        if ((sr1 & SR1_ERRORS) != 0u) {
+            I2C1->SR1 = ~(sr1 & SR1_ERRORS) & 0xFFFFu; /* rc_w0 */
+            return ((sr1 & I2C_SR1_AF) != 0u) ? I2C_ERR_NACK : I2C_ERR_BUS;
+        }
         if ((sr1 & mask) != 0u) {
             return I2C_OK;
-        }
-        if ((sr1 & I2C_SR1_AF) != 0u) {
-            I2C1->SR1 = ~I2C_SR1_AF & 0xFFFFu; /* rc_w0 */
-            return I2C_ERR_NACK;
         }
         if (board_millis() - start > I2C_TIMEOUT_MS) {
             return I2C_ERR_TIMEOUT;
@@ -46,7 +85,8 @@ static i2c_status_t wait_sr1(uint32_t mask)
     }
 }
 
-static i2c_status_t wait_not_busy(void)
+/* Wait for a free bus, START, address byte, clear ADDR. */
+static i2c_status_t begin(uint8_t addr_rw)
 {
     const uint32_t start = board_millis();
 
@@ -55,18 +95,8 @@ static i2c_status_t wait_not_busy(void)
             return I2C_ERR_TIMEOUT;
         }
     }
-    return I2C_OK;
-}
-
-/* START, address byte, clear ADDR. */
-static i2c_status_t begin(uint8_t addr_rw)
-{
-    i2c_status_t st = wait_not_busy();
-
-    if (st == I2C_OK) {
-        I2C1->CR1 |= I2C_CR1_START;
-        st = wait_sr1(I2C_SR1_SB);
-    }
+    I2C1->CR1 |= I2C_CR1_START;
+    i2c_status_t st = wait_sr1(I2C_SR1_SB);
     if (st == I2C_OK) {
         I2C1->DR = addr_rw;
         st = wait_sr1(I2C_SR1_ADDR);
@@ -91,35 +121,50 @@ i2c_status_t i2c_write(uint8_t addr7, const uint8_t *data, size_t len)
     if (st == I2C_OK) {
         st = wait_sr1(I2C_SR1_BTF);
     }
+    if (st != I2C_OK) {
+        return recover(st); /* no CR1 STOP: we may never have become master */
+    }
     I2C1->CR1 |= I2C_CR1_STOP;
-    return st;
+    return I2C_OK;
 }
 
+/*
+ * RM0090 master receiver, N > 2. Read normally until three bytes remain.
+ * Then each step waits for BTF: DR and the shift register are both full and
+ * SCL is held low, so clearing ACK and setting STOP cannot race the bus even
+ * if an interrupt delays this code.
+ */
 i2c_status_t i2c_read(uint8_t addr7, uint8_t *data, size_t len)
 {
-    if (len == 0u) {
-        return I2C_OK;
+    if (len < 3u) {
+        return I2C_ERR_ARG;
     }
-    /* ACK every byte but the last; for a 1-byte read ACK must be off before ADDR is cleared. */
-    if (len > 1u) {
-        I2C1->CR1 |= I2C_CR1_ACK;
-    } else {
-        I2C1->CR1 &= ~I2C_CR1_ACK;
-    }
+    I2C1->CR1 |= I2C_CR1_ACK;
     i2c_status_t st = begin((uint8_t)((addr7 << 1) | 1u));
+    size_t i = 0u;
 
-    for (size_t i = 0u; st == I2C_OK && i < len; i++) {
-        if (i == len - 1u) {
-            I2C1->CR1 &= ~I2C_CR1_ACK; /* NACK the last byte, then STOP */
-            I2C1->CR1 |= I2C_CR1_STOP;
-        }
+    for (; st == I2C_OK && i < len - 3u; i++) {
         st = wait_sr1(I2C_SR1_RXNE);
         if (st == I2C_OK) {
             data[i] = (uint8_t)I2C1->DR;
         }
     }
-    if (st != I2C_OK) {
-        I2C1->CR1 |= I2C_CR1_STOP;
+    if (st == I2C_OK) {
+        st = wait_sr1(I2C_SR1_BTF); /* N-2 in DR, N-1 in shift register */
     }
-    return st;
+    if (st == I2C_OK) {
+        I2C1->CR1 &= ~I2C_CR1_ACK; /* the last byte will be NACKed */
+        data[i++] = (uint8_t)I2C1->DR;
+        st = wait_sr1(I2C_SR1_BTF); /* N-1 in DR, N in shift register */
+    }
+    if (st == I2C_OK) {
+        I2C1->CR1 |= I2C_CR1_STOP;
+        data[i++] = (uint8_t)I2C1->DR;
+        st = wait_sr1(I2C_SR1_RXNE);
+    }
+    if (st != I2C_OK) {
+        return recover(st);
+    }
+    data[i] = (uint8_t)I2C1->DR;
+    return I2C_OK;
 }

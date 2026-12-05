@@ -9,7 +9,8 @@ int main(void)
     } suites[] = {
         { "crc8", test_crc8 },         { "ringbuf", test_ringbuf }, { "serial_rx", test_serial_rx },
         { "console", test_console },   { "frame", test_frame },     { "touch", test_touch },
-        { "sht4x", test_sht4x },
+        { "sht4x", test_sht4x },       { "sensor", test_sensor },
+        { "report", test_report },
     };
 
     for (size_t i = 0; i < sizeof suites / sizeof suites[0]; i++) {

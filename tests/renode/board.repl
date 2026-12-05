@@ -14,5 +14,4 @@ usart2:
 adc1: Analog.STM32_ADC @ sysbus 0x40012000
     IRQ -> nvic@18
 
-// Renode's SHT45 model behind a small test-only fault injector (Sht4xWithFaults.cs).
-sht4x: I2C.Sht4xWithFaults @ i2c1 0x44
+// The sensor is attached by the tests (sensor_node.robot), so one test can run without it.

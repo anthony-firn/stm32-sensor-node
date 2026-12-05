@@ -22,7 +22,7 @@ static void drop(serial_rx_t *rx, uint8_t byte)
     atomic_fetch_add_explicit(&rx->dropped, 1u, memory_order_relaxed);
 }
 
-void serial_rx_isr_byte(serial_rx_t *rx, uint8_t byte)
+static void store(serial_rx_t *rx, uint8_t byte)
 {
     if (byte == RX_MARK_GAP || byte == RX_MARK_GAP_EOL) {
         byte = RX_SUBSTITUTE;
@@ -42,9 +42,16 @@ void serial_rx_isr_byte(serial_rx_t *rx, uint8_t byte)
     }
 }
 
-void serial_rx_isr_lost(serial_rx_t *rx)
+void serial_rx_isr_receive(serial_rx_t *rx, uint8_t byte, unsigned errors)
 {
-    drop(rx, 0u);
+    if ((errors & SERIAL_RX_ERR_BYTE) != 0u) {
+        drop(rx, 0u); /* unknown value: never accept it as data */
+    } else {
+        store(rx, byte);
+    }
+    if ((errors & SERIAL_RX_ERR_OVERRUN) != 0u) {
+        drop(rx, 0u); /* the lost bytes came after this one */
+    }
 }
 
 bool serial_rx_read(serial_rx_t *rx, uint8_t *byte)

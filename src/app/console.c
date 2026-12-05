@@ -105,6 +105,23 @@ static bool parse_u32(const char *tok, size_t len, uint32_t max, uint32_t *out)
     return true;
 }
 
+typedef struct {
+    const char *name;
+    cmd_id_t id;
+    uint32_t min;
+    uint32_t max; /* 0: the command takes no argument */
+} cmd_spec_t;
+
+static const cmd_spec_t k_commands[] = {
+    { "status", CMD_STATUS, 0u, 0u },
+    { "help", CMD_HELP, 0u, 0u },
+    { "rate", CMD_RATE, RATE_MIN_MS, RATE_MAX_MS },
+#ifdef DIAG_COMMANDS
+    { "stall", CMD_STALL, 1u, STALL_MAX_MS },
+    { "fault", CMD_FAULT, 0u, 0u },
+#endif
+};
+
 cmd_t cmd_parse(const char *line)
 {
     cmd_t cmd = { CMD_ERR_UNKNOWN, 0u };
@@ -119,23 +136,21 @@ cmd_t cmd_parse(const char *line)
     rest = next_token(rest, &arg, &arg_len);
     (void)next_token(rest, &extra, &extra_len);
 
-    if (token_is(name, name_len, "status")) {
-        cmd.id = (arg_len == 0u) ? CMD_STATUS : CMD_ERR_ARG;
-    } else if (token_is(name, name_len, "help")) {
-        cmd.id = (arg_len == 0u) ? CMD_HELP : CMD_ERR_ARG;
-    } else if (token_is(name, name_len, "rate") || token_is(name, name_len, "stall")) {
-        const bool is_rate = (name[0] == 'r');
-        const uint32_t min = is_rate ? RATE_MIN_MS : 1u;
-        const uint32_t max = is_rate ? RATE_MAX_MS : STALL_MAX_MS;
-        uint32_t ms = 0u;
-        if (extra_len == 0u && parse_u32(arg, arg_len, max, &ms) && ms >= min) {
-            cmd.id = is_rate ? CMD_RATE : CMD_STALL;
-            cmd.arg = ms;
+    for (size_t i = 0u; i < sizeof k_commands / sizeof k_commands[0]; i++) {
+        const cmd_spec_t *spec = &k_commands[i];
+        if (!token_is(name, name_len, spec->name)) {
+            continue;
+        }
+        uint32_t value = 0u;
+        if (spec->max == 0u) {
+            cmd.id = (arg_len == 0u) ? spec->id : CMD_ERR_ARG;
+        } else if (extra_len == 0u && parse_u32(arg, arg_len, spec->max, &value) && value >= spec->min) {
+            cmd.id = spec->id;
+            cmd.arg = value;
         } else {
             cmd.id = CMD_ERR_ARG;
         }
-    } else {
-        /* unknown command */
+        break;
     }
     return cmd;
 }

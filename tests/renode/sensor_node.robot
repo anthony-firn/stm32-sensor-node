@@ -6,26 +6,33 @@ Library           ${CURDIR}/frames.py
 
 *** Variables ***
 ${UART}           sysbus.usart2
-${ELF}            ${CURDIR}/../../build/fw/sensor-node.elf
+# The diag build: release plus the stall/fault test commands.
+${ELF}            ${CURDIR}/../../build/fw-diag/sensor-node.elf
+${SENSOR}         sht4x: I2C.Sht4xWithFaults @ i2c1 0x44
 ${TEL}            \\$TEL,ms=(\\d+),seq=\\d+,
 
 *** Keywords ***
-Create Machine
+Create Machine Without Sensor
     Execute Command           include @${CURDIR}/Sht4xWithFaults.cs
     Execute Command           mach create "sensor-node"
     Execute Command           machine LoadPlatformDescription @${CURDIR}/board.repl
     Execute Command           sysbus LoadELF @${ELF}
-    Execute Command           sysbus.i2c1.sht4x Temperature 23.45
-    Execute Command           sysbus.i2c1.sht4x Humidity 45.6
     # Untouched electrode: steady 2000 counts on ADC1 channel 1, repeated forever.
     Execute Command           sysbus.adc1 FeedSample 2000 1 -1
     Create Terminal Tester    ${UART}    timeout=5    defaultWaitForEcho=false
+
+Create Machine
+    Create Machine Without Sensor
+    # Renode's SHT45 model behind a small test-only fault injector (Sht4xWithFaults.cs).
+    Execute Command           machine LoadPlatformDescriptionFromString "${SENSOR}"
+    Execute Command           sysbus.i2c1.sht4x Temperature 23.45
+    Execute Command           sysbus.i2c1.sht4x Humidity 45.6
 
 *** Test Cases ***
 Should Print Banner On Boot
     Create Machine
     Start Emulation
-    Wait For Line On Uart     sensor-node 0.1.0 (STM32F407, bare metal)
+    Wait For Line On Uart     sensor-node 0.2.0 (STM32F407, bare metal)
 
 Should Report Sensor Reading With Correct Scaling
     Create Machine
@@ -77,6 +84,9 @@ Should Change Telemetry Rate On Command
     ${b}=    Wait For Line On Uart    ${TEL}    treatAsRegex=true
     ${period}=    Evaluate    int(${b.Groups[0]}) - int(${a.Groups[0]})
     Should Be Equal As Integers    ${period}    250
+    # Also against Renode's virtual clock (ms), so a wrong SysTick reload fails too.
+    ${virtual}=    Evaluate    ${b.Timestamp} - ${a.Timestamp}
+    Should Be True    abs(${virtual} - 250) <= 2    virtual period ${virtual} ms
     Write Line To Uart        rate 5
     Wait For Line On Uart     \\$ERR,ms=\\d+,src=console,code=bad-arg\\*    treatAsRegex=true
     Write Line To Uart        status
@@ -105,3 +115,27 @@ Should Survive Receive Overflow Burst
     Wait For Line On Uart     $OK,cmd=rate,rate=100*
     ${r}=    Wait For Line On Uart    ${TEL}t=23\\.45,rh=45\\.60,    treatAsRegex=true
     Frame Checksum Should Be Valid    ${r.Line}
+
+Should Report Missing Sensor And Keep Running
+    Create Machine Without Sensor
+    Start Emulation
+    # No device at 0x44: the address is NACKed, the driver recovers the bus,
+    # and the error is reported every period instead of hanging the loop.
+    ${e}=    Wait For Line On Uart    \\$ERR,ms=\\d+,src=sht4x,code=nack\\*    treatAsRegex=true
+    Frame Checksum Should Be Valid    ${e.Line}
+    Wait For Line On Uart     \\$ERR,ms=\\d+,src=sht4x,code=nack\\*    treatAsRegex=true
+    Write Line To Uart        status
+    Wait For Line On Uart     \\$OK,cmd=status,.*,crc_err=0,i2c_err=2,    treatAsRegex=true
+
+Should Report HardFault After Reset
+    Create Machine
+    Start Emulation
+    Wait For Line On Uart     ${TEL}    treatAsRegex=true
+    # The diag 'fault' command executes UDF. The handler stores the stacked
+    # PC/LR and CFSR in .noinit RAM and resets; the next boot reports them.
+    Write Line To Uart        fault
+    Wait For Line On Uart     sensor-node 0.2.0 (STM32F407, bare metal)
+    ${f}=    Wait For Line On Uart    \\$ERR,src=fault,pc=0x080[0-9A-F]{5},lr=0x[0-9A-F]{8},cfsr=0x[0-9A-F]{8}\\*    treatAsRegex=true
+    Frame Checksum Should Be Valid    ${f.Line}
+    # Reported once, and the node is back to normal.
+    Wait For Line On Uart     ${TEL}t=23\\.45,    treatAsRegex=true

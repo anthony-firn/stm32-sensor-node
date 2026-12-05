@@ -5,7 +5,7 @@
 #include "gpio.h"
 #include "stm32f4xx.h"
 
-#define ADC_CHANNEL 1u
+#define ADC_CHANNEL BOARD_TOUCH_ADC_CHANNEL
 #define ADC_TIMEOUT_MS 2u
 #define SMP_84_CYCLES 4u
 
@@ -15,13 +15,13 @@ void adc_init(void)
     RCC->APB2ENR |= RCC_APB2ENR_ADC1EN;
     (void)RCC->APB2ENR;
 
-    gpio_analog(GPIOA, ADC_CHANNEL);
+    gpio_analog(BOARD_TOUCH_PORT, BOARD_TOUCH_PIN);
 
     ADC1->CR1 = 0u;                                   /* 12-bit, no scan */
     ADC1->CR2 = 0u;
     ADC1->SMPR2 = SMP_84_CYCLES << (3u * ADC_CHANNEL);
     ADC1->SQR1 = 0u;                                  /* one conversion */
-    ADC1->SQR3 = ADC_CHANNEL;                         /* ... of channel 1 */
+    ADC1->SQR3 = ADC_CHANNEL;                         /* ... of the touch channel */
     ADC1->CR2 = ADC_CR2_ADON;
 }
 

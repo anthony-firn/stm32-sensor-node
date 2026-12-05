@@ -21,5 +21,7 @@ void test_console(void);
 void test_frame(void);
 void test_touch(void);
 void test_sht4x(void);
+void test_sensor(void);
+void test_report(void);
 
 #endif

@@ -15,6 +15,10 @@
  * two. The release store of an index publishes the slot it covers; the
  * acquire load on the other side makes that slot visible before it is used.
  */
+/* The ISR must never take a lock: both index types have to be lock-free. */
+_Static_assert(ATOMIC_INT_LOCK_FREE == 2 && ATOMIC_LONG_LOCK_FREE == 2,
+               "uint32_t atomics must be lock-free for ISR use");
+
 typedef struct {
     uint8_t *buf;
     uint32_t mask;
