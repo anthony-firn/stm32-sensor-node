@@ -117,6 +117,15 @@ make cppcheck    # all firmware sources, with the CMSIS headers
 make tidy        # clang-tidy on the hardware-free modules, warnings are errors
 ```
 
+Both fail the build on any finding. The first CI runs found two, both fixed
+in code rather than suppressed: cppcheck `comparePointers` in the reset
+handler (now sizes `.data`/`.bss` from addresses) and clang-tidy
+`readability-avoid-nested-conditional-operator` in the parser. The only
+suppressions are the vendored CMSIS/ST headers (`.cppcheck-suppressions`)
+and five noisy clang-tidy checks listed with reasons in `.clang-tidy`. The
+"N warnings generated" lines in the clang-tidy log count warnings in system
+headers, which are filtered out.
+
 ### What the Renode tests check
 
 | Test | How |

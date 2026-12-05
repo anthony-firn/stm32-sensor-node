@@ -1,4 +1,11 @@
-# clang-tidy runs on the hardware-independent modules (src/lib, src/app logic).
+# clang-tidy runs on the hardware-independent modules (src/lib, src/app logic);
+# the drivers are covered by cppcheck with the CMSIS headers.
+# Disabled checks, and why:
+#   bugprone-easily-swappable-parameters  flags every (ptr, len) pair
+#   misc-include-cleaner                  wants per-symbol headers, not the C standard headers used here
+#   readability-identifier-length         short loop/locals (i, n, f, rb) are idiomatic in C
+#   readability-magic-numbers             datasheet and register constants are named where they matter
+#   readability-uppercase-literal-suffix  style only (0u vs 0U)
 Checks: >
   -*,
   bugprone-*,
