@@ -1,5 +1,7 @@
 # stm32-sensor-node
 
+[![ci](https://github.com/anthony-firn/stm32-sensor-node/actions/workflows/ci.yml/badge.svg)](https://github.com/anthony-firn/stm32-sensor-node/actions/workflows/ci.yml)
+
 Bare-metal C11 firmware for an STM32F407 (STM32F4 Discovery board). It reads
 an I2C temperature/humidity sensor, runs a capacitive-touch style detector on
 an ADC channel, and streams checksummed telemetry over a UART that also takes
@@ -95,6 +97,10 @@ Firmware (needs `arm-none-eabi-gcc`; CI uses 13.2.rel1 from Ubuntu 24.04):
 make firmware    # build/fw/sensor-node.elf, -Wall -Wextra -Werror -Wconversion
 make size        # flash and RAM use
 ```
+
+v0.1 with arm-none-eabi-gcc 13.2.1 at `-Os`: 4,860 bytes of flash and
+208 bytes of static RAM (`.data` + `.bss`). The stack is the rest of the
+128 KiB SRAM; the linker script fails the build if less than 4 KiB is left.
 
 Renode tests (needs [Renode](https://github.com/renode/renode/releases)
 1.17.1 and `pip install -r <renode>/tests/requirements.txt`):

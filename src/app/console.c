@@ -119,8 +119,10 @@ cmd_t cmd_parse(const char *line)
     rest = next_token(rest, &arg, &arg_len);
     (void)next_token(rest, &extra, &extra_len);
 
-    if (token_is(name, name_len, "status") || token_is(name, name_len, "help")) {
-        cmd.id = (arg_len == 0u) ? (name[0] == 's' ? CMD_STATUS : CMD_HELP) : CMD_ERR_ARG;
+    if (token_is(name, name_len, "status")) {
+        cmd.id = (arg_len == 0u) ? CMD_STATUS : CMD_ERR_ARG;
+    } else if (token_is(name, name_len, "help")) {
+        cmd.id = (arg_len == 0u) ? CMD_HELP : CMD_ERR_ARG;
     } else if (token_is(name, name_len, "rate") || token_is(name, name_len, "stall")) {
         const bool is_rate = (name[0] == 'r');
         const uint32_t min = is_rate ? RATE_MIN_MS : 1u;
